@@ -1,122 +1,120 @@
-# Flower 102 Classification — TorchScript CPU Submission
+# Flower 102 Classifier
 
-This project classifies a photograph into one of **102 flower categories**. We trained and compared pretrained image classifiers on the flower dataset supplied for the course, then selected EfficientNet-B0 for CPU inference. The instructor's updated submission contract requires **exactly one file named `model.pt`**. Our deliverable is [`submission_ready/model.pt`](submission_ready/model.pt); it contains the network, trained weights, input normalization, and softmax in one TorchScript file. No dataset, Python source file, or separate weight file is needed by the evaluator.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-TorchScript-EE4C2C?logo=pytorch&logoColor=white)
+![Model](https://img.shields.io/badge/Model-EfficientNet--B0-blue)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-## Project team
+A fast, CPU-friendly image classifier that recognizes **102 flower species** from a single photo. The final model, EfficientNet-B0 fine-tuned with `timm`, reaches **98.4% top-1 accuracy** on a held-out test set. It runs in about **23 ms per image on a laptop CPU** and ships as one self-contained **17 MB TorchScript file**.
 
-| Student | Student number |
+The project was built for a university competition that scored teams on accuracy (60%), CPU inference speed (25%) and model size (15%). The work therefore focused on the trade-off between accuracy and efficiency, and on keeping the evaluation free of data leakage.
+
+## Highlights
+
+- **Leakage-controlled dataset.** We checked labels against the original Oxford source and found duplicates and near-duplicates with perceptual hashing and feature similarity. We then removed images that overlapped the test split. That left 7,339 clean development images, split into three frozen cross-validation folds.
+- **Systematic model selection.** We compared ConvNeXtV2-Tiny (a high-accuracy teacher), EfficientNet-B0 and MobileNetV4-Small, and also tried knowledge distillation and learning-rate tuning. Each candidate was scored on accuracy, latency and file size together.
+- **Pre-registered decision.** The final model and its training recipe were [recorded and frozen](docs/FINAL_MODEL_DECISION.md) before the test set was opened.
+- **One-file deployment.** Normalization, the network and softmax are packed into a single TorchScript graph. No Python source or separate weight file is needed at inference time.
+
+## Results
+
+| Metric | Value |
 |---|---:|
-| Nisa Atım | 220205014 |
-| Ceren Yüksel | 220201039 |
-| Mustafa Eymen Aslan | 210201004 |
-| Efekan Coşkun | 220201024 |
+| Test accuracy: 819 held-out images, never used in training | **806 / 819 = 98.41%** |
+| 3-fold cross-validation accuracy: 7,339 images | **7,226 / 7,339 = 98.46%** |
+| Model file size (`model.pt`) | **17.2 MB** |
+| CPU latency: forward pass only, batch size 1 | **23.1 ms / image** |
+| CPU latency: image read + preprocessing + prediction | **33.4 ms / image** |
 
-## Official submission file and interface
+Latencies were measured on our laptop CPU with 50 warm-up runs and 5 × 1,000 predictions. Full numbers are in the [experiment report](docs/EXPERIMENT_REPORT.md).
 
-**Submit only [`submission_ready/model.pt`](submission_ready/model.pt).** The `submission_ready/` directory contains no other file. The earlier `submission/model.pth` package is retained only to reproduce the original experiments; it is **not accepted** by the updated evaluator.
+### Model comparison (3-fold cross-validation)
 
-| Contract item | Implemented behavior |
-|---|---|
-| File | TorchScript created with `torch.jit.trace`; load with `torch.jit.load("model.pt", map_location="cpu")` |
-| Input | `float32` RGB tensor of shape `[B, 3, 224, 224]` with values in `[0, 1]` |
-| Image processing performed by evaluator | Resize shorter side to 256, center-crop to 224, convert to a 0–1 tensor |
-| Processing inside the file | Apply the training mean/std normalization `(x - 0.5) / 0.5`, run EfficientNet-B0, apply softmax |
-| Output | One `[B, 102]` tensor of probabilities in `[0, 1]`; each row sums to 1 |
-| Class order | Output column `i` represents class `i + 1`, for classes 1 through 102 |
+| Model | Top-1 accuracy | FP16 weight size | CPU latency |
+|---|---:|---:|---:|
+| **EfficientNet-B0 (selected)** | **98.46%** | 8.5 MB | 30.2 ms |
+| MobileNetV4 Conv Small | 97.89% | 5.4 MB | 18.1 ms |
+| ConvNeXtV2-Tiny (teacher, fold 0 only) | 99.68% | 56.0 MB | 90.9 ms* |
 
-The file was loaded and run on CPU with batch sizes 1, 2, and 8. The saved graph matched the eager model on random 0–1 inputs, and a separate validation run using the documented resize/crop with assumed bilinear interpolation checked the numeric class order on real flower images. Export and validation commands are described below.
+\* Teacher latency was measured in FP32 with a shorter benchmark (10 warm-ups + 100 images). The other two rows use FP16 weights and 50 warm-ups + 5 × 1,000 images. All latencies include reading the image from disk.
 
-## Evaluation objective
+ConvNeXtV2 was the most accurate model, but it was too large and too slow for the competition's targets. EfficientNet-B0 was chosen over MobileNetV4 because it got 42 more images right while still staying well within the latency budget.
 
-The competition combines hidden-test top-1 accuracy (60%), CPU inference speed (25%), and saved model size (15%). The guideline describes an Intel Core i7 computer with 16 GB RAM and no GPU. Its current **proposed**, unconfirmed reference values are 50 ms per image and 35 MB. We therefore selected a model using validation accuracy, measured CPU latency, and the actual inference file size. The organizer's hidden test and final timing procedure were not available to us.
+## Quick start
 
-## Data and leakage control
+```bash
+git clone https://github.com/nisattm/flower-102-classifier.git
+cd flower-102-classifier
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
+pip install -r submission/requirements.txt
+python src/predict_torchscript.py --image path/to/flower.jpg
+```
 
-The supplied archive contains **8,189 images** across 102 classes: 6,552 in `train`, 818 in `valid`, and 819 in `test`. We used `train + valid` for model development and reserved the 819-image `test` split for one final accuracy evaluation after the model and training recipe were fixed.
+The script prints the predicted `class_id` (1–102), `class_name` and `confidence`.
 
-Before making validation folds, we checked labels and class names against the Oxford source, reviewed exact and visually similar images, and removed confirmed duplicates, conflicting labels, and development images closely overlapping test images. The cross-split image comparison served only to prevent leakage; test accuracy was not used to select a model. This left **7,339 development images**. The frozen three-fold split has validation sizes of 2,478, 2,447, and 2,414. The final model was trained on all 7,339 development images; the 819 test images were never used for training. Audit details are in [`artifacts/data/audit.json`](artifacts/data/audit.json) and the full [experiment report](EXPERIMENT_REPORT.md).
-
-## Models and selection
-
-We initially explored ConvNeXtV2 Tiny as a high-accuracy teacher, EfficientNet-B0, and MobileNetV4 Conv Small. We also tested a higher backbone learning rate and teacher-to-MobileNet distillation. Distillation improved fold 0 by only two correct images relative to the tuned direct MobileNet run, so that single-fold result was not enough to select it. ConvNeXtV2 Tiny achieved strong fold-0 accuracy but exceeded the proposed model-size and local CPU-speed references.
-
-The two complete three-fold finalists were compared **before the one-file TorchScript format was announced**:
-
-| Candidate | Correct across 7,339 validation images | Top-1 | Earlier FP16 weight file | Earlier local CPU mean, disk included |
-|---|---:|---:|---:|---:|
-| **EfficientNet-B0** | **7,226** | **98.4603%** | 8.477 MB | 30.210 ms/image |
-| MobileNetV4 Conv Small | 7,184 | 97.8880% | 5.391 MB | 18.073 ms/image |
-
-These are measurements of the selected fold checkpoints on our laptop, with 50 warm-up predictions and five rounds of 1,000 images. They are not measurements of the new TorchScript file or the organizer's computer. Under the guideline's proposed score thresholds, both models reached the saturated speed and size scores locally; EfficientNet-B0 was selected for its higher three-fold accuracy. The selection and frozen recipe were recorded [before the internal test was opened](FINAL_MODEL_DECISION.md).
-
-The final EfficientNet-B0 used the `efficientnet_b0.ra4_e3600_r224_in1k` pretrained variant, 224 × 224 input, seed 42, AdamW, weight decay 0.05, label smoothing 0.1, three head-only epochs, backbone learning rate `1e-4`, head learning rate `1e-3`, and cosine decay. It trained for **14 fixed epochs** on all 7,339 development images with batch size 8 and effective batch size 32. Training checkpoints were saved after each epoch so an interrupted run could resume.
-
-## Measured results and their scope
-
-| Measurement | Result |
-|---|---:|
-| Official TorchScript `model.pt` on the supplied internal test, with documented 256/224 preprocessing and assumed bilinear interpolation | **806 / 819 = 98.4127% top-1** |
-| Earlier Python package on the same internal test, using its earlier preprocessing | 809 / 819 = 98.7790% top-1 |
-| New-format compatibility check on the frozen fold-0 checkpoint and validation images | **2,454 / 2,478 = 99.0315% top-1** |
-| Official TorchScript `submission_ready/model.pt` file | **17.242 MB** |
-| Official TorchScript file on our CPU, model forward only, batch size 1 | **23.106 ms/image mean** |
-| Same file on our CPU, image read + documented preprocessing + prediction | **33.390 ms/image mean** |
-
-The two TorchScript CPU timings used 50 warm-ups and 5 × 1,000 predictions with six CPU threads. The 23.106 ms [forward-only result](artifacts/benchmarks/efficient_final_torchscript_cpu.json) excludes file reading and preprocessing; the 33.390 ms [image-to-prediction result](artifacts/benchmarks/efficient_final_torchscript_cpu_image.json) includes both, using one repeatedly read image and the documented 256/224 geometry with assumed bilinear interpolation. The organizer's exact hardware and timing procedure may differ. The earlier 8.471 MB weight package and its 43.196 ms/image timing are recorded in [`EXPERIMENT_REPORT.md`](EXPERIMENT_REPORT.md) but refer to a different file. The fold-0 [compatibility check](artifacts/benchmarks/efficient_f0_torchscript_evaluator_fold0.json) uses a separate validation checkpoint, not the final model. The new [internal-test result](artifacts/locked_test_torchscript.json) was measured only after `model.pt` was frozen; the model was not changed in response. **Neither internal-test result is a competition hidden-test result.**
-
-## Run and verify the new model
-
-The evaluator needs **only the `model.pt` file** and PyTorch. Its required call is:
+To use the model directly from Python:
 
 ```python
 import torch
 
-model = torch.jit.load("model.pt", map_location="cpu").eval()
-probabilities = model(torch.rand(2, 3, 224, 224))
-print(probabilities.shape, probabilities.sum(dim=1))
-# torch.Size([2, 102]); each row sum is approximately 1
+model = torch.jit.load("submission_ready/model.pt", map_location="cpu").eval()
+probs = model(torch.rand(1, 3, 224, 224))   # RGB, values in [0, 1]
+print(probs.shape)                          # torch.Size([1, 102])
 ```
 
-The input must already be RGB, resized to a 256-pixel short side, center-cropped to 224 × 224, and converted to float values in `[0, 1]`. **Do not apply mean/std normalization outside the model**: it is embedded in the TorchScript graph. Output column 0 is class 1, and output column 101 is class 102.
+The input must be an RGB image resized to a 256-pixel short side, center-cropped to 224 × 224 and scaled to `[0, 1]`. Do **not** normalize it yourself, because mean/std normalization is built into the model. Output column `i` is class `i + 1`.
 
-To try a local photo, use the optional helper script in this repository. The helper is **not** part of the one-file submission. On Windows PowerShell, from the repository root:
+## Training recipe
 
-```powershell
-git clone https://github.com/nisattm/flower-102-classifier.git
-cd flower-102-classifier
-py -3.12 -m venv .venv
-./.venv/Scripts/python.exe -m pip install -r submission/requirements.txt
-./.venv/Scripts/python.exe predict_torchscript.py --image "C:/Photos/flower.jpg"
+- Backbone: `efficientnet_b0.ra4_e3600_r224_in1k` (ImageNet-pretrained, via `timm`)
+- Input size 224 × 224, seed 42, AdamW (weight decay 0.05), label smoothing 0.1
+- 3 head-only warm-up epochs, then full fine-tuning (backbone LR 1e-4, head LR 1e-3, cosine decay)
+- 14 epochs on all 7,339 development images, batch size 8 with an effective batch size of 32
+
+```bash
+python src/train_final.py --data path/to/flower_data --run artifacts/runs/efficient_final_all_dev \
+  --model efficient --batch 8 --workers 2 --epochs 14 --backbone-lr 0.0001
+python src/export_torchscript_submission.py --source submission/model.pth --output submission_ready/model.pt
 ```
 
-This prints the numeric 1–102 `class_id`, `class_name`, and `confidence`. Package installation needs internet access; the model's inference does not. The earlier [`submission/` package](submission/) remains available for reproducing previous experiments but **must not be uploaded in place of `model.pt`**.
+Run all commands from the repository root. The image dataset, pretrained-weight cache and intermediate checkpoints are not stored in Git.
 
-## Repository contents and reproducibility
+## Repository structure
 
-| Location | Purpose |
+```
+flower-102-classifier/
+├── src/                 Python scripts: data audit, training, evaluation, export, prediction
+├── scripts/             PowerShell pipelines used for the training and benchmark runs
+├── notebooks/           Google Colab notebooks for GPU training
+├── docs/                Experiment report, model decision, CPU target notes, project plan
+├── artifacts/           Data audit results, frozen folds, benchmark JSON files
+├── submission_ready/    Final one-file TorchScript model (model.pt)
+├── submission/          Earlier Python inference package, kept for reproducibility
+├── class_names.json     Class ID → flower name mapping
+└── requirements.txt
+```
+
+Main scripts in `src/`:
+
+| Script | Purpose |
 |---|---|
-| [`submission_ready/model.pt`](submission_ready/model.pt) | **Only file to submit** to the instructor's evaluator |
-| `export_torchscript_submission.py` | Reproducible conversion from the frozen checkpoint to the one-file TorchScript format |
-| `predict_torchscript.py`, `evaluate_torchscript_format.py` | Local image demo and development-fold compatibility check; not submitted |
-| [`submission/`](submission/) | Earlier Python inference package, retained for reproducibility; not accepted by the new evaluator |
-| [`EXPERIMENT_REPORT.md`](EXPERIMENT_REPORT.md) | Recorded training, validation, export, and benchmark results |
-| [`FINAL_MODEL_DECISION.md`](FINAL_MODEL_DECISION.md) | Model-selection evidence and frozen training recipe |
-| [`CPU_TARGET.md`](CPU_TARGET.md) | Interpretation of the competition's CPU scoring guideline |
-| [`artifacts/data/folds.jsonl`](artifacts/data/folds.jsonl) | Frozen validation assignments |
-| `train.py`, `train_final.py`, `evaluate_checkpoint.py` | Training and evaluation scripts |
+| `audit_data.py`, `find_phash.py`, `find_near.py`, `find_features.py`, `verify_*.py` | Dataset audit: duplicates, near-duplicates and label checks |
+| `train.py`, `train_final.py`, `distill.py` | Cross-validation training, final training, distillation |
+| `evaluate_checkpoint.py`, `evaluate_torchscript_*.py`, `benchmark*.py` | Accuracy and latency measurement |
+| `export_model.py`, `export_torchscript_submission.py` | Export to FP16 weights and to TorchScript |
+| `predict.py`, `predict_torchscript.py` | Single-image prediction |
+| `make_report.py` | Regenerates `docs/EXPERIMENT_REPORT.md` from the recorded runs |
 
-The original image archive, pretrained-weight cache, and intermediate checkpoints are intentionally not in Git. Reproducing training requires the instructor-supplied `flower_data` archive; the evaluator only needs `model.pt`. The final training command was:
+## Team
 
-```powershell
-./.venv/Scripts/python.exe train_final.py --data "C:/path/to/flower_data" --run artifacts/runs/efficient_final_all_dev --model efficient --batch 8 --workers 2 --epochs 14 --backbone-lr 0.0001
-```
+| Name | GitHub |
+|---|---|
+| Nisa Atım | [@nisattm](https://github.com/nisattm) |
+| Ceren Yüksel | |
+| Mustafa Eymen Aslan | |
+| Efekan Coşkun | |
 
-The new one-file artifact was exported from the frozen final weights without retraining:
+## License
 
-```powershell
-./.venv/Scripts/python.exe export_torchscript_submission.py --source submission/model.pth --output submission_ready/model.pt
-```
-
-`evaluate_torchscript_format.py` checks the new interface on frozen development folds without reading the supplied internal test. `benchmark_torchscript_submission.py` records forward latency separately from preprocessing and file I/O.
-
-For later model versions, compare changes on the frozen development folds or genuinely new validation data. The supplied internal test was evaluated under the earlier and updated submission interfaces; it should not be reused for repeated tuning.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details. The Oxford Flowers 102 dataset is subject to its own terms.

@@ -3,15 +3,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
-$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-$run = Join-Path $PSScriptRoot 'artifacts\runs\efficient_final_all_dev'
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $ProjectRoot
+$python = Join-Path $ProjectRoot '.venv\Scripts\python.exe'
+$run = Join-Path $ProjectRoot 'artifacts\runs\efficient_final_all_dev'
 $final = Join-Path $run 'final.pt'
 $history = Join-Path $run 'history.jsonl'
-$submission = Join-Path $PSScriptRoot 'submission'
+$submission = Join-Path $ProjectRoot 'submission'
 $model = Join-Path $submission 'model.pth'
-$testResult = Join-Path $PSScriptRoot 'artifacts\locked_test_final.json'
-$archive = Join-Path $PSScriptRoot 'Flower102_submission.zip'
+$testResult = Join-Path $ProjectRoot 'artifacts\locked_test_final.json'
+$archive = Join-Path $ProjectRoot 'Flower102_submission.zip'
 $image = Join-Path $DataRoot 'train\1\image_06734.jpg'
 $env:HF_HUB_OFFLINE = '1'
 
@@ -20,11 +21,11 @@ $epoch = (Get-Content -LiteralPath $history | Select-Object -Last 1 | ConvertFro
 if ($epoch -ne 14) { throw "Final training is only at epoch $epoch/14." }
 if (!(Test-Path -LiteralPath $image)) { throw "Smoke-test image not found: $image" }
 
-& $python export_model.py --weights $final --output $model --precision fp16
+& $python src\export_model.py --weights $final --output $model --precision fp16
 if ($LASTEXITCODE -ne 0) { throw 'FP16 export failed.' }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'predict.py') -Destination $submission
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'requirements.txt') -Destination $submission
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'class_names.json') -Destination $submission
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'src\predict.py') -Destination $submission
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'requirements.txt') -Destination $submission
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'class_names.json') -Destination $submission
 
 Push-Location -LiteralPath $submission
 try {
@@ -40,13 +41,13 @@ try {
 }
 
 if (!(Test-Path -LiteralPath $testResult)) {
-    & $python evaluate_checkpoint.py --weights $model --data $DataRoot --split test --unlock-test --device cpu --batch 16 --output $testResult
+    & $python src\evaluate_checkpoint.py --weights $model --data $DataRoot --split test --unlock-test --device cpu --batch 16 --output $testResult
     if ($LASTEXITCODE -ne 0) { throw 'One-time internal locked test failed.' }
 } else {
     Write-Output 'Internal locked test result already exists; skipping repeat.'
 }
 
-& $python make_report.py
+& $python src\make_report.py
 if ($LASTEXITCODE -ne 0) { throw 'Report generation failed.' }
 
 Compress-Archive -Path (Join-Path $submission '*') -DestinationPath $archive -Force

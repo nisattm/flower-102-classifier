@@ -6,7 +6,7 @@ This directory is the earlier Python inference package for the 102-class flower 
 
 **Project team:** Nisa Atım (220205014), Ceren Yüksel (220201039), Mustafa Eymen Aslan (210201004), and Efekan Coşkun (220201024).
 
-For the dataset audit, model comparison, training recipe, and interpretation of results, see the [main project README](../README.md) and [experiment report](../EXPERIMENT_REPORT.md).
+For the dataset audit, model comparison, training recipe, and interpretation of results, see the [main project README](../README.md) and [experiment report](../docs/EXPERIMENT_REPORT.md).
 
 ## Included files
 

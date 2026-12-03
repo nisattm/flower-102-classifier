@@ -176,8 +176,8 @@ def main() -> None:
               '- [Oxford kategorileri](https://www.robots.ox.ac.uk/~vgg/data/flowers/102/categories.html)',
               '- [PyTorch kurulum sürümleri](https://pytorch.org/get-started/previous-versions/)',
               '- [Sınıf ID-ad eşleştirmesi](https://github.com/udacity/aipnd-project/blob/master/cat_to_name.json)', '']
-    Path('EXPERIMENT_REPORT.md').write_text('\n'.join(lines), encoding='utf8')
-    print('Wrote EXPERIMENT_REPORT.md')
+    Path('docs/EXPERIMENT_REPORT.md').write_text('\n'.join(lines), encoding='utf8')
+    print('Wrote docs/EXPERIMENT_REPORT.md')
 
 
 if __name__ == '__main__':

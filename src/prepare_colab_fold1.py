@@ -8,7 +8,7 @@ from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("FLOWER_DATA_ROOT", "flower_data"))
 OUTPUT = PROJECT / "flower_colab_fold1_bundle.zip"
 FOLDS = PROJECT / "artifacts/data/folds.jsonl"
@@ -30,7 +30,7 @@ def main() -> None:
     if missing:
         raise FileNotFoundError(f"Missing {len(missing)} frozen-fold images: {missing[:3]}")
     files = {
-        "project/train.py": PROJECT / "train.py",
+        "project/train.py": PROJECT / "src" / "train.py",
         "project/class_names.json": PROJECT / "class_names.json",
         "project/artifacts/data/folds.jsonl": FOLDS,
         "project/artifacts/data/manifest.jsonl": MANIFEST,
